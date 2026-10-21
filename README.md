@@ -25,6 +25,18 @@ Or with the bundled compose file:
 
 - **`DOCKER_DATA_ROOT`** (default `/docker-data`) — where the inner daemon stores images and containers. **Always mount a named volume on `/docker-data`**: besides persistence, the inner overlay mounts cannot sit on the container's own overlayfs (the kernel rejects overlay-on-overlay). Never mount over `/docker` (that would mask the toolchain).
 - **`DOCKER_TCP_PORT`** (default: unset) — when set (e.g. `2375`), the docker API is additionally published on `tcp://0.0.0.0:<port>`, so the container can serve as a shared docker-in-docker service for sibling containers that point `DOCKER_HOST=tcp://<service>:<port>` at it. Malformed values abort startup with a clear error.
+- **`DOCKER_REGISTRY_MIRROR`** (default: unset) — registry mirrors of the inner daemon, separated by commas or spaces, for example `http://dockerhub-cache:5000`, so the inner daemon does not pull from Docker Hub anonymously. Each entry becomes one `--registry-mirror` option.
+- **`DOCKER_INSECURE_REGISTRIES`** (default: unset) — registries the inner daemon reaches over plain HTTP or with an unverified certificate, separated by commas or spaces, for example `dockerhub-cache:5000` or `10.0.0.0/8`. Each entry becomes one `--insecure-registry` option.
+
+  An entry of either list may contain letters, digits and `.:/_-` and must not start with `-`; any other entry aborts startup with an error that names it. Both lists add to the same options given as daemon options below.
+
+  ```sh
+  docker run -d --privileged -v dockindock-data:/docker-data \
+      -e DOCKER_REGISTRY_MIRROR=http://dockerhub-cache:5000 \
+      -e DOCKER_INSECURE_REGISTRIES=dockerhub-cache:5000 \
+      mwaeckerlin/dockindock
+  ```
+
 - **Additional daemon options** — when the first argument of the container command starts with `-`, all arguments go to the inner `dockerd`, after the image's own options. A registry mirror, so the inner daemon does not pull from Docker Hub anonymously:
 
   ```sh
@@ -43,10 +55,11 @@ The daemon runs as `somebody` (uid 100, gid 1000), and the inner containers use 
 - **The rootlesskit supervisor carries a `CAP_SYS_ADMIN` file capability**: current Ubuntu hosts block user-namespace creation for capability-less processes; the capability is the documented exemption and keeps the image independent of any host configuration. Only the small supervisor gains it — inside a container that must be `--privileged` anyway — while the daemon and every workload keep running as the unprivileged user.
 - **The toolchain directory `/docker/bin` precedes the system `PATH`**: the rootless binaries exist nowhere else, and the directory belongs to the same unprivileged user the daemon runs as — a process able to write there already runs as that user, so nothing is gained by shadowing.
 - **The optional TCP endpoint is plain, unauthenticated TCP**: anyone who can reach the port controls the inner daemon. Because the daemon is rootless, that grants at most the unprivileged daemon user — still, only enable `DOCKER_TCP_PORT` on an isolated container network dedicated to the consumers (as the hermes and openclaw stacks do), never publish it to a host port or a shared network.
+- **Insecure registries are not verified**: for the registries `DOCKER_INSECURE_REGISTRIES` names, the inner daemon accepts plain HTTP or any certificate, so whoever can intercept that traffic can hand it a different image. By default the list is empty and every registry is verified; name only a mirror on the same isolated container network.
 
 ## Tests
 
-`npm test` runs the docs contract (every feature in [FEATURES.md](FEATURES.md) has a test in [TESTS.md](TESTS.md), no skipped tests), the config contract (client, rootless launcher, subordinate ids, unprivileged user, preconfigured environment, rejected and misspelt options, a command that runs unchanged) and the end to end suite, which starts the daemon privileged, runs a real inner container and pulls through a registry mirror given as daemon options:
+`npm test` runs the docs contract (every feature in [FEATURES.md](FEATURES.md) has a test in [TESTS.md](TESTS.md), no skipped tests, every setting has a default and an entry above), the config contract (client, rootless launcher, subordinate ids, unprivileged user, preconfigured environment, rejected and misspelt options, a command that runs unchanged, registry mirrors and insecure registries from their variables, rejected list entries) and the end to end suite, which starts the daemon privileged, runs a real inner container and pulls through a registry mirror given as daemon options:
 
     npm test            # docs + config contract + e2e
 

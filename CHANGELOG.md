@@ -1,5 +1,9 @@
 # Changelog
 
+- 2026-10-15 **1.0.3**
+    - New: registry mirrors and insecure registries of the inner daemon as settings (`DOCKER_REGISTRY_MIRROR`, `DOCKER_INSECURE_REGISTRIES`), each a list separated by commas or spaces; both are empty by default, so nothing changes without them, and the same options given as the container command keep working and add to the lists
+    - An entry that would read as a daemon option or carries any other character than letters, digits and `.:/_-` aborts startup with an error naming the setting
+
 - 2026-10-15 **1.0.2**
     - New: additional options for the inner docker daemon, given as the container command — for example a registry mirror, so the inner daemon no longer pulls from Docker Hub anonymously; options that would override `DOCKER_DATA_ROOT` or `DOCKER_TCP_PORT` abort startup with a clear error
     - A command that is no option still runs unchanged, so derived images such as `mwaeckerlin/vscode` keep working

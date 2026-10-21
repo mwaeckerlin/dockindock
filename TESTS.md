@@ -24,6 +24,13 @@ The suite starts a real privileged container and exercises it with `docker exec`
 - **F7** `tests/config-contract.sh` › owned_data_root_option_rejected, owned_host_option_rejected — `--data-root` and `-H` given as options abort startup and name the setting to use instead (negative checks).
 - **F7** `tests/config-contract.sh` › misspelt_option_stops_daemon — a misspelt option stops the daemon with an error naming the option (negative check).
 - **F7** `tests/config-contract.sh` › command_runs_unchanged — a command that is no option runs unchanged, as images built on this one need.
+- **F8** `tests/config-contract.sh` › registry_variables_default_empty — without the two settings the daemon command line carries the given option and neither `--registry-mirror` nor `--insecure-registry` (default case).
+- **F8** `tests/config-contract.sh` › registry_variables_applied — two mirrors separated by a comma and two insecure registries separated by a space give exactly one option each, in order, after the option given as command (override case).
+- **F8** `tests/config-contract.sh` › option_in_registry_mirror_rejected, newline_in_insecure_registries_rejected — an entry that reads as an option and an entry with a newline abort startup with an error naming the setting (negative checks).
+
+## Documentation contract
+
+- **F8** `tests/docs-contract.sh` › every_setting_documented — every `DOCKER_*` setting the entrypoint reads (`DOCKER_DATA_ROOT`, `DOCKER_TCP_PORT`, `DOCKER_REGISTRY_MIRROR`, `DOCKER_INSECURE_REGISTRIES`) has a default in the Dockerfile and an entry under Configuration in the README.
 
 ## Workflow contract
 

@@ -110,6 +110,37 @@ else
     else
         _fail "${IMAGE}_command_runs_unchanged" "command not run as given: ${OUT}"
     fi
+
+    # the real entrypoint with a launcher in place of dockerd-rootless.sh that
+    # prints the daemon command line it receives, one argument per line; the
+    # e2e suite proves what dockerd makes of the same options
+    LAUNCHER='mkdir -p /docker-data/fake/bin && echo "#!/bin/sh" > /docker-data/fake/bin/dockerd-rootless.sh && echo "printf \"%s\\n\" \"\$@\"" >> /docker-data/fake/bin/dockerd-rootless.sh && chmod +x /docker-data/fake/bin/dockerd-rootless.sh && XDG_RUNTIME_DIR=/docker-data/fake exec /entrypoint.sh "$@"'
+    OUT=$(docker run --rm --pull=never --entrypoint /bin/sh "${IMAGE}" -c "${LAUNCHER}" sh --debug 2>&1)
+    if [[ $? -eq 0 && "${OUT}" == *"--debug"* && "${OUT}" != *"--registry-mirror"* && "${OUT}" != *"--insecure-registry"* ]]; then
+        _pass "${IMAGE}_registry_variables_default_empty"
+    else
+        _fail "${IMAGE}_registry_variables_default_empty" "unexpected daemon command line: ${OUT}"
+    fi
+    EXPECTED=$'--data-root\n/docker-data\n--debug\n--registry-mirror=http://mirror-a:5000\n--registry-mirror=http://mirror-b:5000\n--insecure-registry=mirror-a:5000\n--insecure-registry=10.0.0.0/8'
+    OUT=$(docker run --rm --pull=never -e 'DOCKER_REGISTRY_MIRROR=http://mirror-a:5000,http://mirror-b:5000' -e 'DOCKER_INSECURE_REGISTRIES=mirror-a:5000 10.0.0.0/8' --entrypoint /bin/sh "${IMAGE}" -c "${LAUNCHER}" sh --debug 2>&1)
+    if [[ $? -eq 0 && "${OUT}" == "${EXPECTED}" ]]; then
+        _pass "${IMAGE}_registry_variables_applied"
+    else
+        _fail "${IMAGE}_registry_variables_applied" "daemon command line is not '${EXPECTED}': ${OUT}"
+    fi
+    # negative: a list entry must not read as an option or carry a separator
+    OUT=$(docker run --rm --pull=never -e 'DOCKER_REGISTRY_MIRROR=http://mirror:5000,--iptables=false' "${IMAGE}" 2>&1)
+    if [[ $? -ne 0 && "${OUT}" == *"invalid DOCKER_REGISTRY_MIRROR entry: '--iptables=false'"* ]]; then
+        _pass "${IMAGE}_option_in_registry_mirror_rejected"
+    else
+        _fail "${IMAGE}_option_in_registry_mirror_rejected" "option in mirror list not rejected: ${OUT}"
+    fi
+    OUT=$(docker run --rm --pull=never -e $'DOCKER_INSECURE_REGISTRIES=mirror:5000\n--iptables=false' "${IMAGE}" 2>&1)
+    if [[ $? -ne 0 && "${OUT}" == *"invalid DOCKER_INSECURE_REGISTRIES entry"* ]]; then
+        _pass "${IMAGE}_newline_in_insecure_registries_rejected"
+    else
+        _fail "${IMAGE}_newline_in_insecure_registries_rejected" "newline in registry list not rejected: ${OUT}"
+    fi
 fi
 
 echo ""

@@ -8,7 +8,9 @@
 #   1. a feature number is defined more than once in FEATURES.md,
 #   2. a feature has no test entry in TESTS.md (untested feature),
 #   3. TESTS.md references a feature number that does not exist,
-#   4. a test file contains a skip/xfail marker — tests are never skipped.
+#   4. a test file contains a skip/xfail marker — tests are never skipped,
+#   5. a setting the entrypoint reads has no default in the Dockerfile or no
+#      entry under Configuration in the README.
 #
 # Usage: tests/docs-contract.sh
 
@@ -69,6 +71,20 @@ if [[ -n "${SKIPS}" ]]; then
     _fail "no_skipped_tests" "skip/xfail markers found: ${SKIPS}"
 else
     _pass "no_skipped_tests"
+fi
+
+SETTINGS=$(grep -oE '\$\{DOCKER_[A-Z_]+\}' files/entrypoint.sh | grep -oE 'DOCKER_[A-Z_]+' | sort -u)
+UNDOCUMENTED=""
+for v in ${SETTINGS}; do
+    grep -qE "^ENV ${v}=" Dockerfile || UNDOCUMENTED="${UNDOCUMENTED} ${v}(Dockerfile)"
+    grep -qF -- "- **\`${v}\`**" README.md || UNDOCUMENTED="${UNDOCUMENTED} ${v}(README)"
+done
+if [[ -z "${SETTINGS}" ]]; then
+    _fail "every_setting_documented" "no setting found in files/entrypoint.sh"
+elif [[ -n "${UNDOCUMENTED}" ]]; then
+    _fail "every_setting_documented" "no default or README entry:${UNDOCUMENTED}"
+else
+    _pass "every_setting_documented"
 fi
 
 echo ""

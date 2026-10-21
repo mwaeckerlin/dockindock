@@ -28,6 +28,8 @@ ENV PATH="${XDG_RUNTIME_DIR}/bin:$PATH"
 ENV DOCKER_HOST="unix://${XDG_RUNTIME_DIR}/docker.sock"
 ENV DOCKER_DATA_ROOT="/docker-data"
 ENV DOCKER_TCP_PORT=""
+ENV DOCKER_REGISTRY_MIRROR=""
+ENV DOCKER_INSECURE_REGISTRIES=""
 COPY --from=build / /
 ADD --chmod=755 files/entrypoint.sh /entrypoint.sh
 USER root

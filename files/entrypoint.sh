@@ -17,6 +17,9 @@
 #                   from the container network. Plain TCP without TLS —
 #                   see the README trade-off; keep the port on an isolated
 #                   container network.
+# DOCKER_REGISTRY_MIRROR, DOCKER_INSECURE_REGISTRIES  comma- or space-separated
+#                   lists, one --registry-mirror or --insecure-registry each,
+#                   added after the arguments.
 case "${1}" in
   ''|-*) ;;
   *) exec "$@" ;;
@@ -39,12 +42,32 @@ if [ -n "${DOCKER_TCP_PORT}" ]; then
     *[!0-9]*) echo "invalid DOCKER_TCP_PORT: '${DOCKER_TCP_PORT}'" >&2; exit 1 ;;
   esac
 fi
+# list entries become option values: no glob, no option, no other separator
+set -f
+IFS=', '
+check_list() {
+  for entry in $2; do
+    case "${entry}" in
+      -*|*[!A-Za-z0-9.:/_-]*) echo "invalid $1 entry: '${entry}'" >&2; exit 1 ;;
+    esac
+  done
+}
+check_list DOCKER_REGISTRY_MIRROR "${DOCKER_REGISTRY_MIRROR}"
+check_list DOCKER_INSECURE_REGISTRIES "${DOCKER_INSECURE_REGISTRIES}"
 
 export HOME="${XDG_RUNTIME_DIR}"
 # the image's own options go in front of the additional ones, which keep
 # their order and quoting; the daemon itself refuses an unknown option by
 # name and stops
 set -- --data-root "${DOCKER_DATA_ROOT}" "$@"
+for entry in ${DOCKER_REGISTRY_MIRROR}; do
+  [ -z "${entry}" ] || set -- "$@" "--registry-mirror=${entry}"
+done
+for entry in ${DOCKER_INSECURE_REGISTRIES}; do
+  [ -z "${entry}" ] || set -- "$@" "--insecure-registry=${entry}"
+done
+unset IFS
+set +f
 if [ -n "${DOCKER_TCP_PORT}" ]; then
   # --tls=false declares the plain-TCP endpoint as intentional: without it
   # dockerd delays startup by 15s today and refuses to start in a future
