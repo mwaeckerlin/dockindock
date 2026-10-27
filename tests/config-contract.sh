@@ -46,6 +46,37 @@ else
         _fail "${IMAGE}_subordinate_ids" "subuid/subgid ranges missing"
     fi
 
+    # the sysbox tag: every subordinate id lies inside the 65536 ids Sysbox
+    # gives a container, none is 0 or the daemon user's own id, and the
+    # ranges do not overlap; together they give the inner containers the
+    # ids up to 65534 (nobody), which many images use
+    SYSBOX="${IMAGE}:sysbox"
+    RANGES=$(docker run --rm --pull=never --entrypoint /bin/sh "${SYSBOX}" -c 'id -u; cat /etc/subuid; echo --; cat /etc/subgid' 2>&1)
+    OWN=$(echo "${RANGES}" | head -n 1)
+    UIDS=$(echo "${RANGES}" | sed -n '2,/^--$/p' | grep -v '^--$')
+    GIDS=$(echo "${RANGES}" | sed -n '/^--$/,$p' | grep -v '^--$')
+    PROBLEM=""
+    [[ "${OWN}" =~ ^[0-9]+$ ]] || PROBLEM="no numeric id of the daemon user: ${RANGES}"
+    [[ -n "${UIDS}" && "${UIDS}" == "${GIDS}" ]] || PROBLEM="subuid and subgid differ: ${RANGES}"
+    INNER=1
+    declare -A USED=()
+    while IFS=: read -r _ START COUNT; do
+        [[ -z "${PROBLEM}" ]] || break
+        if (( START < 1 || START + COUNT > 65536 )); then PROBLEM="range ${START}:${COUNT} leaves the ids 1-65535"; break; fi
+        if (( START <= OWN && OWN < START + COUNT )); then PROBLEM="range ${START}:${COUNT} contains the daemon user's id ${OWN}"; break; fi
+        for key in "${!USED[@]}"; do
+            if (( START < key + USED[$key] && key < START + COUNT )); then PROBLEM="range ${START}:${COUNT} overlaps ${key}:${USED[$key]}"; fi
+        done
+        USED[$START]=${COUNT}
+        INNER=$((INNER + COUNT))
+    done <<< "${UIDS}"
+    if [[ -z "${PROBLEM}" ]] && (( INNER <= 65534 )); then PROBLEM="the inner containers get only the ids up to $((INNER - 1))"; fi
+    if [[ -z "${PROBLEM}" ]]; then
+        _pass "${SYSBOX}_subordinate_ids_fit_sysbox"
+    else
+        _fail "${SYSBOX}_subordinate_ids_fit_sysbox" "${PROBLEM}"
+    fi
+
     USER_OUT=$(docker run --rm --pull=never --entrypoint /usr/bin/whoami "${IMAGE}" 2>&1)
     if [[ "${USER_OUT}" != "root" && -n "${USER_OUT}" ]]; then
         _pass "${IMAGE}_unprivileged_user"

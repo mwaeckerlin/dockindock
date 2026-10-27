@@ -9,5 +9,19 @@ services:
     volumes:
       - dockindock-data:/docker-data
 
+  # the same image for a container runtime that gives each container 65536
+  # ids, such as Sysbox: ids 1-99 and 101-65535 of the container, beside the
+  # daemon user's own id 100, become the ids 1-65534 of the inner containers
+  dockindock-sysbox:
+    image: mwaeckerlin/dockindock:sysbox
+    build:
+      context: .
+      args:
+        DOCKER_SUBID_RANGES: "1:99 101:65435"
+    privileged: true
+    volumes:
+      - dockindock-sysbox-data:/docker-data
+
 volumes:
   dockindock-data:
+  dockindock-sysbox-data:

@@ -49,6 +49,14 @@ Or with the bundled compose file:
 
 The daemon runs as `somebody` (uid 100, gid 1000), and the inner containers use the subordinate ids 31072 to 96607. A host directory mounted on `/docker-data` belongs to uid 100.
 
+## Sysbox
+
+[Sysbox] gives each container 65536 ids, and the default ranges reach id 96607, so there the daemon stops at its start with `newuidmap … Operation not permitted`. The tag `mwaeckerlin/dockindock:sysbox` has ranges that fit: the container ids 1 to 99 and 101 to 65535 become the ids 1 to 65534 of the inner containers, including `nobody` (65534). Everything else is the same as in the default tag:
+
+    docker run -d --runtime=sysbox-runc -v dockindock-data:/docker-data mwaeckerlin/dockindock:sysbox
+
+The ranges are fixed in the image at build time (build argument `DOCKER_SUBID_RANGES`, `start:count` separated by spaces). They cannot be set at run time: whoever chooses the ranges chooses which ids of the host the inner containers get, and in a privileged container without Sysbox a range starting at 0 would make an inner container root on the host. Use the `sysbox` tag only under Sysbox, where the container ids are not the ids of the host.
+
 ## Security Trade-Offs
 
 - **`--privileged` is required**: the flag grants the container broad access to the host — run the image only on hosts where that is acceptable. Inside the container, everything still runs as an unprivileged user (rootless daemon).
@@ -59,7 +67,7 @@ The daemon runs as `somebody` (uid 100, gid 1000), and the inner containers use 
 
 ## Tests
 
-`npm test` runs the docs contract (every feature in [FEATURES.md](FEATURES.md) has a test in [TESTS.md](TESTS.md), no skipped tests, every setting has a default and an entry above), the config contract (client, rootless launcher, subordinate ids, unprivileged user, preconfigured environment, rejected and misspelt options, a command that runs unchanged, registry mirrors and insecure registries from their variables, rejected list entries) and the end to end suite, which starts the daemon privileged, runs a real inner container and pulls through a registry mirror given as daemon options:
+`npm test` runs the docs contract (every feature in [FEATURES.md](FEATURES.md) has a test in [TESTS.md](TESTS.md), no skipped tests, every setting has a default and an entry above), the config contract (client, rootless launcher, subordinate ids, unprivileged user, preconfigured environment, rejected and misspelt options, a command that runs unchanged, registry mirrors and insecure registries from their variables, rejected list entries, the ranges of the `sysbox` tag) and the end to end suite, which starts the daemon privileged, runs a real inner container, pulls through a registry mirror given as daemon options, and starts both tags inside the daemon, whose containers have 65537 ids as under Sysbox: the default tag is refused there and the `sysbox` tag runs a container of its own:
 
     npm test            # docs + config contract + e2e
 
@@ -70,3 +78,4 @@ The image is built from [mwaeckerlin/very-base] (build stage) and ships on [mwae
 [mwaeckerlin/dockindock]: https://hub.docker.com/r/mwaeckerlin/dockindock "get the image from docker hub"
 [mwaeckerlin/very-base]: https://github.com/mwaeckerlin/very-base "build-only base image, never for production"
 [mwaeckerlin/scratch]: https://github.com/mwaeckerlin/scratch "minimalistic runtime base image"
+[Sysbox]: https://github.com/nestybox/sysbox "container runtime that runs system software such as docker in an unprivileged container"

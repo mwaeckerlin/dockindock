@@ -1,5 +1,8 @@
 # Changelog
 
+- 2026-10-27 **1.0.4**
+    - New: the tag `mwaeckerlin/dockindock:sysbox` runs under Sysbox, which gives each container 65536 ids; there the default tag stopped at its start with `newuidmap … Operation not permitted`, because its subordinate ids reach 96607
+
 - 2026-10-15 **1.0.3**
     - New: registry mirrors and insecure registries of the inner daemon as settings (`DOCKER_REGISTRY_MIRROR`, `DOCKER_INSECURE_REGISTRIES`), each a list separated by commas or spaces; both are empty by default, so nothing changes without them, and the same options given as the container command keep working and add to the lists
     - An entry that would read as a daemon option or carries any other character than letters, digits and `.:/_-` aborts startup with an error naming the setting

@@ -1,8 +1,13 @@
 FROM mwaeckerlin/very-base AS build
 ENV XDG_RUNTIME_DIR="/docker"
 RUN $PKG_INSTALL shadow-uidmap fuse-overlayfs slirp4netns iproute2 iptables ip6tables libcap-setcap libcap-getcap
-RUN echo ${RUN_USER}:31072:65536 >> /etc/subuid
-RUN echo ${RUN_USER}:31072:65536 >> /etc/subgid
+# the subordinate id ranges of the daemon user, "start:count" separated by
+# spaces; they are fixed at build time, because whoever can change them at
+# run time chooses which ids of the host the inner containers get. The
+# default suits a privileged container on a plain host; the tag "sysbox"
+# builds ranges that fit the 65536 ids Sysbox gives each container
+ARG DOCKER_SUBID_RANGES="31072:65536"
+RUN for range in ${DOCKER_SUBID_RANGES}; do echo ${RUN_USER}:${range} >> /etc/subuid; echo ${RUN_USER}:${range} >> /etc/subgid; done
 RUN mkdir -p ${XDG_RUNTIME_DIR}
 RUN ${ALLOW_USER} ${XDG_RUNTIME_DIR}
 # separate data directory: persistence volumes mount here, never on

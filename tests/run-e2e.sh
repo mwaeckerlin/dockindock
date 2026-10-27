@@ -22,6 +22,8 @@ trap cleanup EXIT
 
 echo "==> Building test stack..."
 docker compose -f "$COMPOSE" build --quiet
+# the sysbox tag is defined once, in the compose file of the project
+docker compose build --quiet dockindock-sysbox
 
 echo "==> Starting rootless docker daemons (privileged)..."
 docker compose -f "$COMPOSE" up -d dockindock dind-tcp dind-mirror mirror
@@ -78,6 +80,36 @@ if [[ ${READY} -eq 1 ]]; then
         _pass "tcp_endpoint_reachable"
     else
         _fail "tcp_endpoint_reachable" "TCP API not reachable: ${TCPINFO}"
+    fi
+
+    # a container of the rootless daemon lives in a user namespace of 65537
+    # ids, the same limit Sysbox sets: the default ranges reach id 96607 and
+    # are refused there, the ranges of the sysbox tag fit and its daemon runs
+    # an inner container of its own
+    for tag in latest sysbox; do
+        docker save "mwaeckerlin/dockindock:${tag}" | docker compose -f "$COMPOSE" exec -T dockindock docker load --quiet > /dev/null
+        docker compose -f "$COMPOSE" exec -T dockindock docker run -d --privileged --name "nested-${tag}" -v "nested-${tag}:/docker-data" "mwaeckerlin/dockindock:${tag}" > /dev/null
+    done
+    NESTED_DEADLINE=$((SECONDS + 120))
+    NESTED=""
+    while [[ ${SECONDS} -lt ${NESTED_DEADLINE} ]]; do
+        NESTED=$(docker compose -f "$COMPOSE" exec -T dockindock docker exec nested-sysbox docker run --rm alpine echo NESTED-OK 2>&1)
+        if echo "${NESTED}" | grep -q "NESTED-OK"; then
+            break
+        fi
+        sleep 3
+    done
+    if echo "${NESTED}" | grep -q "NESTED-OK"; then
+        _pass "sysbox_tag_runs_in_65537_ids"
+    else
+        _fail "sysbox_tag_runs_in_65537_ids" "inner container of the sysbox tag failed: ${NESTED}"
+        docker compose -f "$COMPOSE" exec -T dockindock docker logs --tail 40 nested-sysbox
+    fi
+    DEFAULT_LOG=$(docker compose -f "$COMPOSE" exec -T dockindock docker logs nested-latest 2>&1)
+    if echo "${DEFAULT_LOG}" | grep -q "newuidmap"; then
+        _pass "default_ranges_refused_in_65537_ids"
+    else
+        _fail "default_ranges_refused_in_65537_ids" "the default ranges did not hit the id limit: ${DEFAULT_LOG}"
     fi
 fi
 
