@@ -1,8 +1,9 @@
 {
   "name": "@mwaeckerlin/dockindock",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "scripts": {
     "build": "docker compose build",
+    "build:doc": "plantuml -tsvg ARCHITECTURE.md",
     "start": "docker compose up --build --force-recreate --remove-orphans",
     "start:daemon": "docker compose up -d --build --force-recreate --remove-orphans",
     "start:dev": "docker compose up --build --force-recreate --remove-orphans",

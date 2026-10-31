@@ -1,5 +1,6 @@
 #!/bin/sh -e
-# Start the rootless docker daemon.
+# Start the rootless docker daemon, or in the tag "sysbox" the daemon as root
+# of the container.
 #
 # Arguments follow the convention of the official docker:dind image: when
 # the first one is an option (starts with "-"), all of them are additional
@@ -73,5 +74,11 @@ if [ -n "${DOCKER_TCP_PORT}" ]; then
   # dockerd delays startup by 15s today and refuses to start in a future
   # release (the port belongs on an isolated network, see README)
   set -- -H "unix://${XDG_RUNTIME_DIR}/docker.sock" -H "tcp://0.0.0.0:${DOCKER_TCP_PORT}" --tls=false "$@"
+fi
+# the tag "sysbox" runs as root of its own user namespace: the daemon starts
+# directly, on the same socket the rootless daemon uses
+if [ "$(id -u)" = 0 ]; then
+  [ -n "${DOCKER_TCP_PORT}" ] || set -- -H "unix://${XDG_RUNTIME_DIR}/docker.sock" "$@"
+  exec "${XDG_RUNTIME_DIR}/bin/dockerd" "$@"
 fi
 exec "${XDG_RUNTIME_DIR}/bin/dockerd-rootless.sh" "$@"

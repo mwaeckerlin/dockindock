@@ -46,35 +46,36 @@ else
         _fail "${IMAGE}_subordinate_ids" "subuid/subgid ranges missing"
     fi
 
-    # the sysbox tag: every subordinate id lies inside the 65536 ids Sysbox
-    # gives a container, none is 0 or the daemon user's own id, and the
-    # ranges do not overlap; together they give the inner containers the
-    # ids up to 65534 (nobody), which many images use
+    # the sysbox tag: the daemon runs as root of the container, started
+    # directly and never through rootlesskit, with its data where Sysbox
+    # expects it; the launchers print which of the two the entrypoint starts
     SYSBOX="${IMAGE}:sysbox"
-    RANGES=$(docker run --rm --pull=never --entrypoint /bin/sh "${SYSBOX}" -c 'id -u; cat /etc/subuid; echo --; cat /etc/subgid' 2>&1)
-    OWN=$(echo "${RANGES}" | head -n 1)
-    UIDS=$(echo "${RANGES}" | sed -n '2,/^--$/p' | grep -v '^--$')
-    GIDS=$(echo "${RANGES}" | sed -n '/^--$/,$p' | grep -v '^--$')
-    PROBLEM=""
-    [[ "${OWN}" =~ ^[0-9]+$ ]] || PROBLEM="no numeric id of the daemon user: ${RANGES}"
-    [[ -n "${UIDS}" && "${UIDS}" == "${GIDS}" ]] || PROBLEM="subuid and subgid differ: ${RANGES}"
-    INNER=1
-    declare -A USED=()
-    while IFS=: read -r _ START COUNT; do
-        [[ -z "${PROBLEM}" ]] || break
-        if (( START < 1 || START + COUNT > 65536 )); then PROBLEM="range ${START}:${COUNT} leaves the ids 1-65535"; break; fi
-        if (( START <= OWN && OWN < START + COUNT )); then PROBLEM="range ${START}:${COUNT} contains the daemon user's id ${OWN}"; break; fi
-        for key in "${!USED[@]}"; do
-            if (( START < key + USED[$key] && key < START + COUNT )); then PROBLEM="range ${START}:${COUNT} overlaps ${key}:${USED[$key]}"; fi
-        done
-        USED[$START]=${COUNT}
-        INNER=$((INNER + COUNT))
-    done <<< "${UIDS}"
-    if [[ -z "${PROBLEM}" ]] && (( INNER <= 65534 )); then PROBLEM="the inner containers get only the ids up to $((INNER - 1))"; fi
-    if [[ -z "${PROBLEM}" ]]; then
-        _pass "${SYSBOX}_subordinate_ids_fit_sysbox"
+    USER_OUT=$(docker run --rm --pull=never --entrypoint /usr/bin/whoami "${SYSBOX}" 2>&1)
+    if [[ "${USER_OUT}" == "root" ]]; then
+        _pass "${SYSBOX}_runs_as_root_of_the_container"
     else
-        _fail "${SYSBOX}_subordinate_ids_fit_sysbox" "${PROBLEM}"
+        _fail "${SYSBOX}_runs_as_root_of_the_container" "default user is '${USER_OUT}'"
+    fi
+    BOTH='mkdir -p /docker-data/fake/bin && for name in dockerd dockerd-rootless.sh; do echo "#!/bin/sh" > /docker-data/fake/bin/${name} && echo "echo ${name}; printf \"%s\\n\" \"\$@\"" >> /docker-data/fake/bin/${name} && chmod +x /docker-data/fake/bin/${name}; done && XDG_RUNTIME_DIR=/docker-data/fake exec /entrypoint.sh "$@"'
+    EXPECTED=$'dockerd\n-H\nunix:///docker-data/fake/docker.sock\n--data-root\n/var/lib/docker\n--debug'
+    OUT=$(docker run --rm --pull=never --entrypoint /bin/sh "${SYSBOX}" -c "${BOTH}" sh --debug 2>&1)
+    if [[ $? -eq 0 && "${OUT}" == "${EXPECTED}" ]]; then
+        _pass "${SYSBOX}_starts_dockerd_without_rootlesskit"
+    else
+        _fail "${SYSBOX}_starts_dockerd_without_rootlesskit" "daemon command line is not '${EXPECTED}': ${OUT}"
+    fi
+    EXPECTED=$'dockerd\n-H\nunix:///docker-data/fake/docker.sock\n-H\ntcp://0.0.0.0:2375\n--tls=false\n--data-root\n/var/lib/docker'
+    OUT=$(docker run --rm --pull=never -e DOCKER_TCP_PORT=2375 --entrypoint /bin/sh "${SYSBOX}" -c "${BOTH}" sh 2>&1)
+    if [[ $? -eq 0 && "${OUT}" == "${EXPECTED}" ]]; then
+        _pass "${SYSBOX}_tcp_port_applied"
+    else
+        _fail "${SYSBOX}_tcp_port_applied" "daemon command line is not '${EXPECTED}': ${OUT}"
+    fi
+    OUT=$(docker run --rm --pull=never --entrypoint /bin/sh "${IMAGE}" -c "${BOTH}" sh 2>&1)
+    if [[ $? -eq 0 && "$(echo "${OUT}" | head -n 1)" == "dockerd-rootless.sh" ]]; then
+        _pass "${IMAGE}_starts_rootless"
+    else
+        _fail "${IMAGE}_starts_rootless" "the default tag does not start dockerd-rootless.sh: ${OUT}"
     fi
 
     USER_OUT=$(docker run --rm --pull=never --entrypoint /usr/bin/whoami "${IMAGE}" 2>&1)

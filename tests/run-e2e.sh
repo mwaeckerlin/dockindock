@@ -84,12 +84,15 @@ if [[ ${READY} -eq 1 ]]; then
 
     # a container of the rootless daemon lives in a user namespace of 65537
     # ids, the same limit Sysbox sets: the default ranges reach id 96607 and
-    # are refused there, the ranges of the sysbox tag fit and its daemon runs
-    # an inner container of its own
+    # are refused there. The sysbox tag gets what Sysbox gives: its own user
+    # namespace, and no /dev/net/tun (an empty /dev/net hides the device);
+    # its daemon runs as root of that namespace and an inner container of
+    # its own
     for tag in latest sysbox; do
         docker save "mwaeckerlin/dockindock:${tag}" | docker compose -f "$COMPOSE" exec -T dockindock docker load --quiet > /dev/null
-        docker compose -f "$COMPOSE" exec -T dockindock docker run -d --privileged --name "nested-${tag}" -v "nested-${tag}:/docker-data" "mwaeckerlin/dockindock:${tag}" > /dev/null
     done
+    docker compose -f "$COMPOSE" exec -T dockindock docker run -d --privileged --name nested-latest -v nested-latest:/docker-data mwaeckerlin/dockindock:latest > /dev/null
+    docker compose -f "$COMPOSE" exec -T dockindock docker run -d --privileged --tmpfs /dev/net --name nested-sysbox -v nested-sysbox:/var/lib/docker mwaeckerlin/dockindock:sysbox > /dev/null
     NESTED_DEADLINE=$((SECONDS + 120))
     NESTED=""
     while [[ ${SECONDS} -lt ${NESTED_DEADLINE} ]]; do
@@ -100,10 +103,16 @@ if [[ ${READY} -eq 1 ]]; then
         sleep 3
     done
     if echo "${NESTED}" | grep -q "NESTED-OK"; then
-        _pass "sysbox_tag_runs_in_65537_ids"
+        _pass "sysbox_tag_runs_without_tun_in_65537_ids"
     else
-        _fail "sysbox_tag_runs_in_65537_ids" "inner container of the sysbox tag failed: ${NESTED}"
+        _fail "sysbox_tag_runs_without_tun_in_65537_ids" "inner container of the sysbox tag failed: ${NESTED}"
         docker compose -f "$COMPOSE" exec -T dockindock docker logs --tail 40 nested-sysbox
+    fi
+    DAEMON=$(docker compose -f "$COMPOSE" exec -T dockindock docker exec nested-sysbox sh -c 'cat /proc/1/comm; id -u; docker info --format "{{.DockerRootDir}}"' 2>&1)
+    if [[ "${DAEMON}" == $'dockerd\n0\n/var/lib/docker' ]]; then
+        _pass "sysbox_tag_daemon_is_root_dockerd"
+    else
+        _fail "sysbox_tag_daemon_is_root_dockerd" "expected dockerd as uid 0 on /var/lib/docker: ${DAEMON}"
     fi
     DEFAULT_LOG=$(docker compose -f "$COMPOSE" exec -T dockindock docker logs nested-latest 2>&1)
     if echo "${DEFAULT_LOG}" | grep -q "newuidmap"; then

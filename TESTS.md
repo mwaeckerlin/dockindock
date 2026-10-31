@@ -13,13 +13,15 @@ The suite starts a real privileged container and exercises it with `docker exec`
 - **F5** `tests/run-e2e.sh` › tcp_endpoint_reachable — a second daemon with `DOCKER_TCP_PORT` answers the API over the container network.
 - **F7** `tests/run-e2e.sh` › daemon_options_applied — a daemon given `--registry-mirror` and `--insecure-registry` as its command lists the mirror in `docker info`.
 - **F7** `tests/run-e2e.sh` › pull_through_mirror — a pull in that daemon succeeds and appears in the request log of the pull-through cache in the stack (docker falls back to Docker Hub silently, so the pull alone proves nothing).
-- **F9** `tests/run-e2e.sh` › sysbox_tag_runs_in_65537_ids — the `sysbox` tag started inside the rootless daemon, whose containers have 65537 ids as under Sysbox, runs an inner container of its own.
-- **F9** `tests/run-e2e.sh` › default_ranges_refused_in_65537_ids — the default tag started there stops with the `newuidmap` error that Sysbox gives (negative check).
+- **F9** `tests/run-e2e.sh` › sysbox_tag_runs_without_tun_in_65537_ids — the `sysbox` tag started inside the rootless daemon, whose containers have 65537 ids as under Sysbox, with an empty `/dev/net` so that `/dev/net/tun` is missing as under Sysbox, runs an inner container of its own.
+- **F9** `tests/run-e2e.sh` › sysbox_tag_daemon_is_root_dockerd — in that container process 1 is `dockerd`, it runs as uid 0, and it stores under `/var/lib/docker`.
+- **F9** `tests/run-e2e.sh` › default_ranges_refused_in_65537_ids — the default tag started there stops with the `newuidmap` error that Sysbox gives (negative check).
 
 ## Image contract
 
 - **F1** `tests/config-contract.sh` › rootless_launcher, subordinate_ids — dockerd-rootless.sh is shipped and the subordinate id ranges exist.
-- **F9** `tests/config-contract.sh` › subordinate_ids_fit_sysbox — every range of the `sysbox` tag lies within the ids 1 to 65535, contains neither 0 nor the daemon user's own id, overlaps no other range, and subuid and subgid are the same; together they reach id 65534.
+- **F9** `tests/config-contract.sh` › runs_as_root_of_the_container — the default user of the `sysbox` tag is root.
+- **F9** `tests/config-contract.sh` › starts_dockerd_without_rootlesskit, tcp_port_applied — with launchers in place of `dockerd` and `dockerd-rootless.sh`, the `sysbox` tag starts `dockerd` on the socket and `/var/lib/docker`, with and without `DOCKER_TCP_PORT`; starts_rootless — the default tag starts `dockerd-rootless.sh` (negative check).
 - **F1** `tests/config-contract.sh` › unprivileged_user — the default user is not root.
 - **F3** `tests/config-contract.sh` › docker_client, docker_host_env — the client binary runs and `DOCKER_HOST` is preconfigured.
 - **F4** `tests/config-contract.sh` › data_dir_writable — `/docker-data` exists and is writable for the daemon user.

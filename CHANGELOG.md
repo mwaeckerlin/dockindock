@@ -1,5 +1,9 @@
 # Changelog
 
+- 2026-10-30 **1.0.5**
+    - The architecture of the image and its two tags is documented in `ARCHITECTURE.md`, with diagrams
+    - Changed: the tag `mwaeckerlin/dockindock:sysbox` starts `dockerd` as root of the container, without rootlesskit, with its data at `/var/lib/docker`; under Sysbox the rootless daemon stopped at its start, because slirp4netns found no `/dev/net/tun`. Mount a volume of this tag on `/var/lib/docker` instead of `/docker-data`
+
 - 2026-10-27 **1.0.4**
     - New: the tag `mwaeckerlin/dockindock:sysbox` runs under Sysbox, which gives each container 65536 ids; there the default tag stopped at its start with `newuidmap … Operation not permitted`, because its subordinate ids reach 96607
 
