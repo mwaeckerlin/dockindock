@@ -11,7 +11,7 @@
 
 ### 1.1 Requirements Overview
 
-The operator comes to start an engine of his own and run containers in it, without handing those containers root of the host. The path through the image, from [FEATURES.md](FEATURES.md):
+The operator starts a separate engine for nested containers. The default tag runs its daemon as an unprivileged user, while the outer container requires `--privileged`. That outer privilege remains a host-security risk; rootless mode does not remove it. The `sysbox` tag uses the host's Sysbox runtime for isolation. The startup paths correspond to [FEATURES.md](FEATURES.md):
 
 ![User story](dockindock-user-story.svg)
 
@@ -254,6 +254,8 @@ Every check of 6.1 writes one line to the error output and ends the script with 
 
 ### 7.1 Build and Publication
 
+Architecture tags include the GitHub run ID: `latest-run<run-id>-amd64` and `latest-run<run-id>-arm64`. Other image variants use the same pattern. These staging tags remain in the registry after publication; the published runtime tags keep their existing names.
+
 ![Build and publication](dockindock-publish.svg)
 
 <details>
@@ -262,21 +264,21 @@ Every check of 6.1 writes one line to the error output and ends the script with 
 ```plantuml
 @startuml dockindock-publish
 left to right direction
-node "[[#ci-service CI service]]" {
+node "CI service" [[#ci-service]] {
   node "runner amd64" as amd
   node "runner arm64" as arm
   node "job deploy" as deploy
 }
 node "[[#image-registry Image registry]]" as reg
-amd --> reg : push latest-amd64, sysbox-amd64
-arm --> reg : push latest-arm64, sysbox-arm64
+amd --> reg : push latest-run<run-id>-amd64, sysbox-run<run-id>-amd64
+arm --> reg : push latest-run<run-id>-arm64, sysbox-run<run-id>-arm64
 deploy --> reg : join into all tags
 @enduml
 ```
 
 </details>
 
-`.github/workflows/docker.yml` calls the shared workflow `mwaeckerlin/scratch/.github/workflows/docker-image.yml@master` on every push to `master`, every hour at minute 17 and on a manual start. The hourly run builds only when a parent image or a download changed or the published image is a week old. Per architecture a native runner runs `docker compose build`, `npm test` and `npm run deploy` under the architecture tag; once both are green the job `deploy` joins them. With version 1.0.5 of `package.json` the service `dockindock` is published as `latest`, `<YYYYMMDD>`, `1.0.5` and `1.0.5-<YYYYMMDD>`, the service `dockindock-sysbox` as `sysbox`, `sysbox-<YYYYMMDD>`, `sysbox-1.0.5` and `sysbox-1.0.5-<YYYYMMDD>`. The token comes from the secret `DOCKERHUB_TOKEN` of the repository.
+`.github/workflows/docker.yml` calls the shared workflow `mwaeckerlin/scratch/.github/workflows/docker-image.yml@master` on pushes to `master`, hourly at minute 17 and on a manual start. The hourly check builds when a parent image or a download changed or the published image is a week old. Native runners build, test and push each architecture; once both pass, `deploy` joins them. With the version read from `package.json`, `dockindock` receives `latest`, `YYYYMMDD`, `<version>` and `<version>-YYYYMMDD`. The Sysbox image receives `sysbox`, `sysbox-YYYYMMDD`, `sysbox-<version>` and `sysbox-<version>-YYYYMMDD`. Publication uses the repository secret `DOCKERHUB_TOKEN`.
 
 ### 7.2 Operation
 
@@ -332,7 +334,7 @@ The data root is a named volume. Without it the overlay mounts of the inner engi
 
 | Decision | Alternatives | Reason |
 | --- | --- | --- |
-| [Rootless mode](#rootless-mode) in the default tag | Engine as root of the container | A compromise of the inner engine yields no root process inside the container. |
+| [Rootless mode](#rootless-mode) in the default tag | Engine as root of the container | The daemon runs as `somebody` and maps inner-container users through subordinate ids; the outer container's privileged mode remains a separate security risk. |
 | `cap_sys_admin+ep` on `rootlesskit` | A security profile or a sysctl change on the host | The image stays independent of the host configuration. |
 | [Subordinate ids](#subordinate-ids) at build time | Ranges from an environment variable | Whoever sets the ranges at run time chooses the ids of the host. |
 | Data root separate from `/docker` | Volume on `/docker` | A volume on the toolchain directory masks newer binaries. |

@@ -1,4 +1,9 @@
-# Changelog
+- 2026-12-01 **1.0.6**
+    - Test cleanup also verifies ownership of idle volumes and networks. Resources without matching ownership are retained and make the test run fail.
+    - Failed daemon or Sysbox builds and startup now stop the E2E runner before later runtime tests and still perform checked cleanup.
+    - Publication diagrams show the run-specific architecture tags and explain that these staging tags remain in the registry. Runtime tags keep their existing names.
+    - Test runners use private image tags and ownership-checked stacks, preserve foreign resources and report cleanup failures. Helper-user checks reject root overrides; the registry fixture runs without root while the product daemon and Sysbox variants retain their runtime requirements.
+    - The guide distinguishes the default rootless daemon from the Sysbox variant and explains their runtime requirements, data paths and security trade-offs.
 
 - 2026-10-30 **1.0.5**
     - The architecture of the image and its two tags is documented in `ARCHITECTURE.md`, with diagrams

@@ -40,3 +40,17 @@ The suite starts a real privileged container and exercises it with `docker exec`
 ## Workflow contract
 
 - **F6** `tests/workflow-contract.sh` of `mwaeckerlin/scratch` — the reusable workflow selects exactly the images a repository publishes; this repository calls it from `.github/workflows/docker.yml`.
+
+## Runner contracts
+
+These contracts check the test tools with synthetic Docker results; they do not replace the real image and E2E checks. Run them with `npm run test:ownership`.
+
+- `tests/stack-ownership.sh` checks the actual runner and cleanup helpers with a fake Docker command. Failed container, volume or network listings, foreign owners, missing owner labels and mixed ownership leave the stack untouched. The volume/network cases include stacks with no containers and a successful cleanup control for owned resources. A held lock prevents a second invocation from changing the stack.
+- `tests/stack-ownership.sh` checks that failed initial cleanup stops startup, successful cleanup preserves a successful result, failed final cleanup makes a successful run fail, and an existing failure keeps its exit status. Image lookup failure is distinct from a successful empty listing; cleanup removes only the test image tags it owns.
+- `tests/image-check.sh` builds the private images passed to the image or configuration contract. The E2E runner builds its own stack images. The ownership suite checks the build/contract identity, the lock shared with the runner, successful empty image listings and failed image removal.
+- `tests/unprivileged-contract.sh`, run by `npm run test:unprivileged`, checks helper Dockerfiles and configured Compose user values. The ownership fixtures cover missing users, later root declarations and explicit root overrides, plus valid unprivileged controls. The daemon and Sysbox product variants retain their declared users and privileges.
+- The pull-through registry fixture runs without root on its writable tmpfs. The actual E2E assertions retain the rootless daemon, TCP endpoint, mirror request log and nested Sysbox checks.
+
+- `tests/stack-ownership.sh`: `run_stops_before_any_test_when_the_stack_build_fails` and `run_stops_before_any_test_when_the_stack_up_fails` check that a failed daemon build or daemon startup prevents later runtime tests and still cleans up the owned stack.
+
+Run the full regression with `npm test`; individual groups have their own package.json scripts.

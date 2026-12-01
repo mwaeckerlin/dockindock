@@ -2,11 +2,27 @@
 # unshare/namespace privileges), then exercised from outside via exec.
 # Deliberately no host prerequisites: the suite proves the image runs on a
 # stock host (no AppArmor profile, no sysctl change).
-name: dockindock-e2e
+# The project name comes from tests/run-e2e.sh (COMPOSE_PROJECT_NAME, one per
+# checkout); the machine queue attributes the containers to the run that started
+# them, and the runner removes only a stack whose containers carry its owner.
+x-labels: &labels
+  claude.machine-run: ${PACTA_LOCK_HOLDER_MACHINE:-}
+  dockindock.e2e-owner: ${E2E_OWNER:?run the stack through tests/run-e2e.sh}
 
 services:
+  # the sysbox target of the Dockerfile; the run builds it for the nested
+  # tests and starts no container of it
+  dockindock-sysbox:
+    labels: *labels
+    image: ${E2E_SYSBOX_IMAGE:?run the stack through tests/run-e2e.sh}
+    profiles: [build]
+    build:
+      context: ../..
+      target: sysbox
+
   dockindock:
-    image: mwaeckerlin/dockindock
+    labels: *labels
+    image: ${E2E_IMAGE:?run the stack through tests/run-e2e.sh}
     build:
       context: ../..
     privileged: true
@@ -19,7 +35,8 @@ services:
   # same image as a network dind service: API published over plain TCP into
   # the isolated test network, storage on a named volume
   dind-tcp:
-    image: mwaeckerlin/dockindock
+    labels: *labels
+    image: ${E2E_IMAGE:?run the stack through tests/run-e2e.sh}
     privileged: true
     environment:
       DOCKER_TCP_PORT: "2375"
@@ -29,7 +46,8 @@ services:
   # same image with additional daemon options given as the command: the
   # inner daemon pulls through the pull-through cache below
   dind-mirror:
-    image: mwaeckerlin/dockindock
+    labels: *labels
+    image: ${E2E_IMAGE:?run the stack through tests/run-e2e.sh}
     privileged: true
     command:
       - "--registry-mirror=http://mirror:5000"
@@ -42,11 +60,26 @@ services:
   # pull-through cache of Docker Hub, the counterpart a registry mirror
   # points at; its request log proves which pulls went through it
   mirror:
+    labels: *labels
     image: registry:2
+    # the registry runs as an unprivileged user; its cache lies on a tmpfs
+    # that user may write
+    user: "10001:10001"
+    tmpfs:
+      - /var/lib/registry:mode=1777
     environment:
       REGISTRY_PROXY_REMOTEURL: "https://registry-1.docker.io"
 
+# every volume and the default network carry the owner label, so the runner
+# removes only what this checkout created
 volumes:
   dockindock-data:
+    labels: *labels
   dind-tcp-data:
+    labels: *labels
   dind-mirror-data:
+    labels: *labels
+
+networks:
+  default:
+    labels: *labels

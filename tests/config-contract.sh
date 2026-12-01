@@ -10,11 +10,12 @@
 # registry when the local build is missing; that would test the wrong
 # artefact.
 #
-# Usage: tests/config-contract.sh IMAGE
+# Usage: tests/config-contract.sh IMAGE [SYSBOX-IMAGE]
+# (without the second argument the sysbox tag is IMAGE:sysbox)
 
 set -uo pipefail
 
-IMAGE="${1:?usage: tests/config-contract.sh IMAGE}"
+IMAGE="${1:?usage: tests/config-contract.sh IMAGE [SYSBOX-IMAGE]}"
 
 PASS=0
 FAIL=0
@@ -49,9 +50,10 @@ else
     # the sysbox tag: the daemon runs as root of the container, started
     # directly and never through rootlesskit, with its data where Sysbox
     # expects it; the launchers print which of the two the entrypoint starts
-    SYSBOX="${IMAGE}:sysbox"
+    SYSBOX="${2:-${IMAGE}:sysbox}"
     USER_OUT=$(docker run --rm --pull=never --entrypoint /usr/bin/whoami "${SYSBOX}" 2>&1)
-    if [[ "${USER_OUT}" == "root" ]]; then
+    USER_RC=$?
+    if [[ ${USER_RC} -eq 0 && "${USER_OUT}" == "root" ]]; then
         _pass "${SYSBOX}_runs_as_root_of_the_container"
     else
         _fail "${SYSBOX}_runs_as_root_of_the_container" "default user is '${USER_OUT}'"
@@ -79,14 +81,16 @@ else
     fi
 
     USER_OUT=$(docker run --rm --pull=never --entrypoint /usr/bin/whoami "${IMAGE}" 2>&1)
-    if [[ "${USER_OUT}" != "root" && -n "${USER_OUT}" ]]; then
+    USER_RC=$?
+    if [[ ${USER_RC} -eq 0 && "${USER_OUT}" != "root" && -n "${USER_OUT}" ]]; then
         _pass "${IMAGE}_unprivileged_user"
     else
         _fail "${IMAGE}_unprivileged_user" "default user is '${USER_OUT}'"
     fi
 
     ENV_OUT=$(docker image inspect --format '{{.Config.Env}}' "${IMAGE}" 2>&1)
-    if echo "${ENV_OUT}" | grep -q 'DOCKER_HOST=unix:///docker/docker.sock'; then
+    ENV_RC=$?
+    if [[ ${ENV_RC} -eq 0 ]] && echo "${ENV_OUT}" | grep -q 'DOCKER_HOST=unix:///docker/docker.sock'; then
         _pass "${IMAGE}_docker_host_env"
     else
         _fail "${IMAGE}_docker_host_env" "DOCKER_HOST not preconfigured: ${ENV_OUT}"
@@ -137,7 +141,8 @@ else
     # a command that is no option runs unchanged, as before: derived images
     # (mwaeckerlin/vscode) start the daemon from a CMD of their own
     OUT=$(docker run --rm --pull=never "${IMAGE}" /bin/sh -c 'echo COMMAND-OK' 2>&1)
-    if [[ "${OUT}" == "COMMAND-OK" ]]; then
+    RUN_RC=$?
+    if [[ ${RUN_RC} -eq 0 && "${OUT}" == "COMMAND-OK" ]]; then
         _pass "${IMAGE}_command_runs_unchanged"
     else
         _fail "${IMAGE}_command_runs_unchanged" "command not run as given: ${OUT}"
