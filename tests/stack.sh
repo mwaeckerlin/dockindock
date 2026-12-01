@@ -88,9 +88,12 @@ stack_image_rm() {
 
 # stack_finish: the EXIT trap of a runner; it calls the function named in
 # STACK_CLEANUP, keeps the status of the work, and turns a green run red when
-# that final cleanup fails
+# that final cleanup fails; a signal that arrives meanwhile is ignored, so the cleanup ends
+# before the lock is released
 stack_finish() {
     local status=$?
+    # the cleanup holds the lock of the stack: a second INT or TERM must not end it, so both are ignored until it is done
+    trap '' INT TERM
     trap - EXIT
     if ! "${STACK_CLEANUP}"; then
         echo "the final cleanup failed" >&2
