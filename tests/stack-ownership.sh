@@ -57,8 +57,17 @@ fi
 if [[ "$1" == compose && " $* " == *" down "* && "${FAKE_DOWN:-ok}" == fail ]]; then
     exit 1
 fi
+[[ "$1 $2" == "image rm" && -n "${FAKE_RM_SLEEP:-}" ]] && { sleep "${FAKE_RM_SLEEP}"; echo "removal finished" >> "${FAKE_DOCKER_LOG}"; }
 if [[ "$1 $2" == "image rm" && "${FAKE_RM:-ok}" == fail ]]; then
     exit 1
+fi
+# the images a build is asked to make, as the variables of the wrapper name them
+if [[ "$1" == compose && " $* " == *" build "* ]]; then
+    echo "built ${E2E_IMAGE:-} ${E2E_SYSBOX_IMAGE:-} ${E2E_BASE_IMAGE:-} ${E2E_CLIENT_IMAGE:-}" >> "${FAKE_DOCKER_LOG}.builds"
+fi
+# a build that takes its time, for the signal that arrives while it runs
+if [[ "$1" == compose && " $* " == *" build "* && -n "${FAKE_BUILD_SLEEP:-}" ]]; then
+    sleep "${FAKE_BUILD_SLEEP}"
 fi
 # the commands of the contract scripts: create, remove, run and inspect
 case "$1" in
@@ -69,7 +78,9 @@ case "$1" in
             *) printf '%064d\n' 0 ;;
         esac ;;
     rm) [[ "${FAKE_CONTAINER_RM:-ok}" == fail ]] && { echo "Error: cannot remove" >&2; exit 1; } ;;
-    run) [[ "${FAKE_RUN:-ok}" == failwithoutput ]] && { printf '%s\n' "${FAKE_RUN_OUTPUT:-}"; exit 1; } ;;
+    run)
+        [[ -n "${FAKE_RUN_SLEEP:-}" ]] && sleep "${FAKE_RUN_SLEEP}"
+        [[ "${FAKE_RUN:-ok}" == failwithoutput ]] && { printf '%s\n' "${FAKE_RUN_OUTPUT:-}"; exit 1; } ;;
     volume | network)
         if [[ "$2" == ls ]]; then
             mode="${FAKE_VOLUMES:-absent}"
@@ -92,6 +103,13 @@ case "$1" in
             [[ "${FAKE_INSPECT:-ok}" == failwithoutput ]] && { printf '%s\n' "${FAKE_INSPECT_OUTPUT:-}"; exit 1; }
         fi
         if [[ "$2" == ls ]]; then
+            # FAKE_IMAGES lists the images that exist: a lookup by reference finds only those
+            if [[ -n "${FAKE_IMAGES:-}" ]]; then
+                reference=""
+                for argument in "$@"; do [[ "${argument}" == reference=* ]] && reference="${argument#reference=}"; done
+                [[ " ${FAKE_IMAGES} " == *" ${reference} "* ]] && echo "0123456789ab"
+                exit 0
+            fi
             case "${FAKE_IMAGE_LS:-present}" in
                 fail) exit 1 ;;
                 absent) ;;
@@ -397,6 +415,145 @@ if [[ "${IDLE}" != *"${LOOP}"* ]]; then
     if [[ ${STATUS} -eq 0 ]] && grep -q -E '^compose .* down ' "${FAKE_DOCKER_LOG}"; then _pass "mutant_without_the_volume_and_network_check_removes_the_foreign_volume"; else _fail "mutant_without_the_volume_and_network_check_removes_the_foreign_volume" "exit ${STATUS}: ${OUTPUT}"; fi
 else
     _fail "mutant_of_the_volume_check_was_built" "the loop of stack_owned has another form"
+fi
+
+# the wrapper removes its private tags on every way out: a signal while the build or the contract still
+# runs in the foreground ends it with 143 and leaves no tag, also when the lookup or the removal fails;
+# a copy without the exit trap leaves the tags behind
+for phase in build contract; do
+    for failure in none rm ls; do
+        : > "${FAKE_DOCKER_LOG}"
+        sleeper=FAKE_RUN_SLEEP=5
+        [[ "${phase}" == build ]] && sleeper=FAKE_BUILD_SLEEP=5
+        injected=FAKE_UNUSED=1
+        [[ "${failure}" == rm ]] && injected=FAKE_RM=fail
+        [[ "${failure}" == ls ]] && injected=FAKE_IMAGE_LS=fail
+        env "${sleeper}" "${injected}" timeout --preserve-status --signal=TERM 2 bash "${ROOT}/tests/image-check.sh"  > "${WORK}/interrupted.out" 2>&1
+        STATUS=$?
+        lookup="^image ls --quiet --filter reference=.*-test:"
+        removal="^image rm .*-test:"
+        if [[ ${STATUS} -eq 143 ]] && grep -q -E "${lookup}" "${FAKE_DOCKER_LOG}" && { [[ "${failure}" != none ]] || grep -q -E "${removal}" "${FAKE_DOCKER_LOG}"; }; then
+            _pass "signal_during_the_${phase}_removes_the_tags_and_keeps_143_with_failing_${failure}"
+        else
+            _fail "signal_during_the_${phase}_removes_the_tags_and_keeps_143_with_failing_${failure}" "exit ${STATUS}: $(cat "${FAKE_DOCKER_LOG}")"
+        fi
+    done
+done
+mkdir -p "${WORK}/leakywrapper/tests"
+LEAKY=$(<"${ROOT}/tests/image-check.sh")
+TRAP='trap finish EXIT'
+NOTRAP='trap : EXIT'
+LEAKY="${LEAKY/"${TRAP}"/"${NOTRAP}"}"
+if [[ "${LEAKY}" == *"${NOTRAP}"* ]]; then
+    cp "${ROOT}/tests/stack.sh" "${WORK}/leakywrapper/tests/stack.sh"
+    mkdir -p "${WORK}/leakywrapper/tests/e2e"
+    cp "${ROOT}/tests/e2e/docker-compose.yml" "${WORK}/leakywrapper/tests/e2e/docker-compose.yml"
+    printf '%s\n' "${LEAKY}" > "${WORK}/leakywrapper/tests/image-check.sh"
+    : > "${FAKE_DOCKER_LOG}"
+    env FAKE_BUILD_SLEEP=5 timeout --preserve-status --signal=TERM 2 bash "${WORK}/leakywrapper/tests/image-check.sh"  > "${WORK}/leaky.out" 2>&1
+    if ! grep -q -E "^image rm .*-test:" "${FAKE_DOCKER_LOG}"; then _pass "mutant_wrapper_without_the_exit_trap_leaves_the_tags_behind"; else _fail "mutant_wrapper_without_the_exit_trap_leaves_the_tags_behind" "$(cat "${FAKE_DOCKER_LOG}")"; fi
+else
+    _fail "mutant_of_the_wrapper_trap_was_built" "the trap of tests/image-check.sh has another form"
+fi
+
+# the wrapper checks what it built: the image or images given to the contract are exactly those the build was asked for
+# (the wrapper runs in a copy of the checkout with a contract that only records its arguments)
+mkdir -p "${WORK}/idfix/tests/e2e"
+cp "${ROOT}/tests/image-check.sh" "${ROOT}/tests/stack.sh" "${WORK}/idfix/tests/"
+cp "${ROOT}/tests/e2e/docker-compose.yml" "${WORK}/idfix/tests/e2e/docker-compose.yml"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/contract.args"\n' "${WORK}" > "${WORK}/idfix/tests/config-contract.sh"
+rm -f "${WORK}/contract.args" "${FAKE_DOCKER_LOG}.builds"
+: > "${FAKE_DOCKER_LOG}"
+OUTPUT=$(bash "${WORK}/idfix/tests/image-check.sh"  2>&1)
+STATUS=$?
+BUILT=$(<"${FAKE_DOCKER_LOG}.builds")
+IDENTITY_OK=1
+[[ -s "${WORK}/contract.args" ]] || IDENTITY_OK=0
+while IFS= read -r argument; do
+    [[ -n "${argument}" && "${argument}" == *-test:* && " ${BUILT} " == *" ${argument} "* ]] || IDENTITY_OK=0
+    COUNTED=$((${COUNTED:-0} + 1))
+done < "${WORK}/contract.args"
+[[ "${COUNTED:-0}" -eq "$(wc -w <<< "${BUILT#built }")" ]] || IDENTITY_OK=0
+if [[ ${STATUS} -eq 0 && ${IDENTITY_OK} -eq 1 ]]; then _pass "contract_gets_exactly_the_images_the_build_made"; else _fail "contract_gets_exactly_the_images_the_build_made" "exit ${STATUS}, built «${BUILT}», contract args «$(cat "${WORK}/contract.args" 2> /dev/null)»: ${OUTPUT}"; fi
+unset COUNTED
+
+# the lock stays held until the cleanup ends: while the removal of the tag runs after the signal, a second process finds the lock taken
+LOCKFILE="${E2E_LOCK_DIR}/e2e-${STACK}.lock"
+: > "${FAKE_DOCKER_LOG}"
+env FAKE_BUILD_SLEEP=5 FAKE_RM_SLEEP=3 timeout --preserve-status --signal=TERM 1 bash "${ROOT}/tests/image-check.sh"  > "${WORK}/lockheld.out" 2>&1 &
+WRAPPER=$!
+for _ in $(seq 1 100); do grep -q "^image rm " "${FAKE_DOCKER_LOG}" && break; sleep 0.1; done
+if flock -n "${LOCKFILE}" true; then DURING=free; else DURING=held; fi
+wait "${WRAPPER}"
+STATUS=$?
+if flock -n "${LOCKFILE}" true; then AFTER=free; else AFTER=held; fi
+if [[ "${DURING}" == held && "${AFTER}" == free && ${STATUS} -eq 143 ]]; then _pass "lock_stays_held_while_the_cleanup_removes_the_tag_and_is_free_after"; else _fail "lock_stays_held_while_the_cleanup_removes_the_tag_and_is_free_after" "during ${DURING}, after ${AFTER}, exit ${STATUS}: $(cat "${FAKE_DOCKER_LOG}")"; fi
+
+# the cleanup removes only the tags this wrapper owns: an image of another checkout with a name of the same family stays,
+# and it is neither looked up nor removed
+: > "${FAKE_DOCKER_LOG}"
+OWN_TAGS=("dockindock-test:${OWNER}" "dockindock-test:sysbox-${OWNER}")
+env FAKE_BUILD_SLEEP=5 FAKE_IMAGES="${OWN_TAGS[*]} dockindock-test:0000beef" timeout --preserve-status --signal=TERM 2 bash "${ROOT}/tests/image-check.sh"  > "${WORK}/foreign.out" 2>&1
+STATUS=$?
+REMOVED_OWN=1
+for tag in "${OWN_TAGS[@]}"; do grep -q -E "^image rm ${tag}( |$)" "${FAKE_DOCKER_LOG}" || REMOVED_OWN=0; done
+if [[ ${STATUS} -eq 143 && ${REMOVED_OWN} -eq 1 ]] && ! grep -q "dockindock-test:0000beef" "${FAKE_DOCKER_LOG}"; then _pass "cleanup_removes_only_the_tags_of_this_wrapper_and_leaves_a_foreign_tag"; else _fail "cleanup_removes_only_the_tags_of_this_wrapper_and_leaves_a_foreign_tag" "exit ${STATUS}: $(cat "${FAKE_DOCKER_LOG}")"; fi
+
+# an interrupt from the keyboard ends the wrapper with 130 and cleans up as a termination does
+for phase in build contract; do
+    : > "${FAKE_DOCKER_LOG}"
+    sleeper=FAKE_RUN_SLEEP=5
+    [[ "${phase}" == build ]] && sleeper=FAKE_BUILD_SLEEP=5
+    env "${sleeper}" timeout --preserve-status --signal=INT 2 bash "${ROOT}/tests/image-check.sh"  > "${WORK}/interrupted-int.out" 2>&1
+    STATUS=$?
+    if [[ ${STATUS} -eq 130 ]] && grep -q -E "^image ls --quiet --filter reference=.*-test:" "${FAKE_DOCKER_LOG}" && grep -q -E "^image rm .*-test:" "${FAKE_DOCKER_LOG}"; then
+        _pass "interrupt_during_the_${phase}_ends_with_130_and_removes_the_tags"
+    else
+        _fail "interrupt_during_the_${phase}_ends_with_130_and_removes_the_tags" "exit ${STATUS}: $(cat "${FAKE_DOCKER_LOG}")"
+    fi
+done
+
+# a second TERM while the removal of the tag runs does not end the wrapper: the removal is finished, the lock stays
+# held until then and is free after, and the status is that of the first signal; a copy that resets INT and TERM
+# before the cleanup is ended by the second signal
+_twice() {
+    : > "${FAKE_DOCKER_LOG}"
+    env FAKE_BUILD_SLEEP=2 FAKE_RM_SLEEP=4 timeout --preserve-status --signal=TERM 3 timeout --foreground --preserve-status --signal=TERM 1 bash "${ROOT}/tests/image-check.sh" > "${WORK}/twice.out" 2>&1 &
+    local outer=$!
+    for _ in $(seq 1 100); do grep -q "^image rm " "${FAKE_DOCKER_LOG}" && break; sleep 0.1; done
+    sleep 1.5
+    if flock -n "${E2E_LOCK_DIR}/e2e-${STACK}.lock" true; then DURING=free; else DURING=held; fi
+    wait "${outer}"
+    STATUS=$?
+    echo "wrapper ended" >> "${FAKE_DOCKER_LOG}"
+    if flock -n "${E2E_LOCK_DIR}/e2e-${STACK}.lock" true; then AFTER=free; else AFTER=held; fi
+    if grep -q "^removal finished" "${FAKE_DOCKER_LOG}"; then FINISHED=yes; else FINISHED=no; fi
+    FIN_LINE=$(grep -n "^removal finished" "${FAKE_DOCKER_LOG}" | head -n 1 | cut -d: -f1)
+    END_LINE=$(grep -n "^wrapper ended" "${FAKE_DOCKER_LOG}" | head -n 1 | cut -d: -f1)
+}
+_twice
+if [[ "${DURING}" == held && "${AFTER}" == free && "${FINISHED}" == yes && ${STATUS} -eq 143 && -n "${FIN_LINE}" && -n "${END_LINE}" && ${FIN_LINE} -lt ${END_LINE} ]]; then _pass "second_term_during_the_removal_does_not_end_the_wrapper_and_the_lock_stays_held"; else _fail "second_term_during_the_removal_does_not_end_the_wrapper_and_the_lock_stays_held" "during ${DURING}, after ${AFTER}, removal finished ${FINISHED}, exit ${STATUS}: $(cat "${FAKE_DOCKER_LOG}")"; fi
+mkdir -p "${WORK}/twicewrapper"
+mkdir -p "${WORK}/twicewrapper/tests/e2e"
+cp "${ROOT}/tests/stack.sh" "${WORK}/twicewrapper/tests/stack.sh"
+cp "${ROOT}/tests/e2e/docker-compose.yml" "${WORK}/twicewrapper/tests/e2e/docker-compose.yml"
+OLDTRAP="trap '' INT TERM"
+NEWTRAP="trap - INT TERM"
+TWICE=$(<"${ROOT}/tests/image-check.sh")
+TWICE="${TWICE/"${OLDTRAP}"/"${NEWTRAP}"}"
+if [[ "${TWICE}" == *"${NEWTRAP}"* && "${TWICE}" != *"${OLDTRAP}"* ]]; then
+    printf '%s\n' "${TWICE}" > "${WORK}/twicewrapper/tests/image-check.sh"
+    _twice_mutant() { :; }
+    : > "${FAKE_DOCKER_LOG}"
+    env FAKE_BUILD_SLEEP=2 FAKE_RM_SLEEP=4 timeout --preserve-status --signal=TERM 3 timeout --foreground --preserve-status --signal=TERM 1 bash "${WORK}/twicewrapper/tests/image-check.sh" > "${WORK}/twice-mutant.out" 2>&1
+    echo "wrapper ended" >> "${FAKE_DOCKER_LOG}"
+    # the orphaned removal ends later; the wrapper itself must have ended before it
+    sleep 3.5
+    FIN_LINE=$(grep -n "^removal finished" "${FAKE_DOCKER_LOG}" | head -n 1 | cut -d: -f1)
+    END_LINE=$(grep -n "^wrapper ended" "${FAKE_DOCKER_LOG}" | head -n 1 | cut -d: -f1)
+    if [[ -n "${END_LINE}" && ( -z "${FIN_LINE}" || ${END_LINE} -lt ${FIN_LINE} ) ]]; then _pass "mutant_that_resets_int_and_term_before_the_cleanup_is_ended_by_the_second_signal"; else _fail "mutant_that_resets_int_and_term_before_the_cleanup_is_ended_by_the_second_signal" "$(cat "${FAKE_DOCKER_LOG}")"; fi
+else
+    _fail "mutant_of_the_signal_reset_was_built" "the reset of the wrapper has another form"
 fi
 
 echo ""

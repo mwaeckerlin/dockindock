@@ -1,3 +1,7 @@
+- 2026-12-01 **1.0.7**
+    - Image-check cleanup now finishes despite a second interruption, retaining its original status and checkout lock until removal completes.
+    - Interrupted image checks clean up both private variants while retaining the interruption status. The test register covers exact image references, the retained lock during cleanup, foreign-tag preservation and INT interruption checks.
+
 - 2026-12-01 **1.0.6**
     - Test cleanup also verifies ownership of idle volumes and networks. Resources without matching ownership are retained and make the test run fail.
     - Failed daemon or Sysbox builds and startup now stop the E2E runner before later runtime tests and still perform checked cleanup.
