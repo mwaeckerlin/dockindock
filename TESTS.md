@@ -39,6 +39,7 @@ The suite starts a real privileged container and exercises it with `docker exec`
 
 ## Workflow contract
 
+- **F6** `tests/pipeline-contract.sh` › test_reads_built_image — no npm script named `test` or `test:*`, no pre or post script and no script they call with `npm run` builds an image, so the test step of the pipeline tests the image of its build step (regression: `npm run build` inside `test:config` built the image a second time and resolved its parent images again).
 - **F6** `tests/workflow-contract.sh` of `mwaeckerlin/scratch` — the reusable workflow selects exactly the images a repository publishes; this repository calls it from `.github/workflows/docker.yml`.
 
 ## Runner contracts
@@ -57,7 +58,7 @@ These contracts check the test tools with synthetic Docker results; they do not 
 
 - Cleanup ignores subsequent INT and TERM signals until removal finishes. `second_term_during_the_removal_does_not_end_the_wrapper_and_the_lock_stays_held` observes a second TERM during active removal, the held checkout lock, completed removal and later lock release with exit `143`. `mutant_that_resets_int_and_term_before_the_cleanup_is_ended_by_the_second_signal` restores default signal actions in a temporary copy and demonstrates early termination.
 
-- `second_int_during_the_removal_does_not_end_the_wrapper_and_the_lock_stays_held` exercises a second INT during image-check cleanup. Its mutant restores only INT handling and must end before removal finishes; the original TERM status remains 143. The signal controls require removal of both private image variants.
+- `second_int_during_the_removal_does_not_end_the_wrapper_and_the_lock_stays_held` exercises a second INT during image-check cleanup. Its mutant restores only INT handling and must end before removal finishes; the original TERM status remains 143. Image-check signal controls require a lookup of both private references. After successful lookup, they also require a removal command for each; a failed lookup prevents removal.
 - `second_{INT,TERM}_during_the_runner_cleanup_does_not_end_it_and_the_lock_stays_held` exercises the E2E runner's own cleanup after a TERM during its build. Both cases require completed image removal before runner exit, a held lock during cleanup, a free lock afterwards and status 143. `mutant_with_the_old_stack_finish_is_ended_by_a_second_{INT,TERM}` removes the protection in a temporary copy.
 
 Run the full regression with `npm test`; individual groups have their own package.json scripts.

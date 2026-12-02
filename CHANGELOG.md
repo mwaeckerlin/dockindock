@@ -1,5 +1,9 @@
+- 2026-12-01 **1.0.9**
+    - `npm test` no longer builds the product image before its checks, which build their own private test image; the extra build resolved the parent images again and could build the whole image a second time in the pipeline
+    - Signal controls check both private variants during runner cleanup. Their documentation distinguishes successful image lookup from a lookup failure that prevents removal.
+
 - 2026-12-01 **1.0.8**
-    - E2E cleanup now finishes despite further INT or TERM signals, retaining the original result and checkout lock until removal ends. Controlled runner and image-check cases cover both signals and require cleanup of both private variants.
+    - E2E cleanup now finishes despite further INT or TERM signals, retaining the original result and checkout lock until removal ends. Controlled runner and image-check cases cover both signals and the two private variants.
 
 - 2026-12-01 **1.0.7**
     - Image-check cleanup now finishes despite a second interruption, retaining its original status and checkout lock until removal completes.

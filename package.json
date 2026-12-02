@@ -1,6 +1,6 @@
 {
   "name": "@mwaeckerlin/dockindock",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "scripts": {
     "build": "docker compose build",
     "build:doc": "plantuml -tsvg ARCHITECTURE.md",
@@ -9,9 +9,10 @@
     "start:dev": "docker compose up --build --force-recreate --remove-orphans",
     "stop": "docker compose down",
     "deploy": "docker compose push",
-    "test": "npm run test:docs && npm run test:config && npm run test:ownership && npm run test:unprivileged && npm run test:e2e",
+    "test": "npm run test:docs && npm run test:pipeline && npm run test:config && npm run test:ownership && npm run test:unprivileged && npm run test:e2e",
     "test:docs": "bash tests/docs-contract.sh",
-    "test:config": "npm run build && bash tests/image-check.sh",
+    "test:pipeline": "bash tests/pipeline-contract.sh",
+    "test:config": "bash tests/image-check.sh",
     "test:ownership": "bash tests/stack-ownership.sh",
     "test:unprivileged": "bash tests/unprivileged-contract.sh",
     "test:e2e": "bash tests/run-e2e.sh"
